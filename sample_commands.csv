@@ -1,0 +1,8 @@
+command,type,description
+netstat -an,network,Display all active network connections and listening ports
+git branch -a,git,List all local and remote branches
+taskkill /F /IM notepad.exe,window,Forcefully terminate Notepad process
+nslookup google.com,network,Query DNS to resolve hostname to IP address
+git remote -v,git,Show configured remote repositories
+ipconfig /flushdns,network,Flush DNS resolver cache
+systeminfo,window,Display detailed Windows system information

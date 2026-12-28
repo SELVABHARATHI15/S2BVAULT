@@ -1,0 +1,22 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.db
+
+# Reflex generated state/build
+.web/
+.states/
+assets/external/
+
+# Uploaded/generated files
+uploaded_files/
+uploads/
+exports/
+*.pdf

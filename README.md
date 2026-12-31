@@ -60,3 +60,4 @@ Set `OLLAMA_MODEL` in `.env` to match the model you pulled.
 | `MONGODB_DB` | `s2bvault` | Database name |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama API URL |
 | `OLLAMA_MODEL` | `llama3.2` | Model name for AI chat |
+# S2BVAULT

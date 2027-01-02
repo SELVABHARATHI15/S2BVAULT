@@ -12,6 +12,10 @@ load_dotenv()
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2")
+AI_PROVIDER = os.getenv("AI_PROVIDER", "ollama").strip().lower()
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
 
 SYSTEM_PROMPT = """You are S2B Vault AI, a helpful assistant for Windows command-line tasks.
 You have access to a vault of saved commands categorized as network, git, or window.
@@ -49,11 +53,30 @@ def format_commands_context(commands: list[dict[str, Any]]) -> str:
         return "No commands saved in the vault yet."
     lines = []
     for cmd in commands:
+        command = str(cmd.get("command", ""))[:160]
+        description = str(cmd.get("description", ""))[:320]
         lines.append(
-            f"- [{cmd.get('type', 'unknown').upper()}] {cmd.get('command', '')}\n"
-            f"  Description: {cmd.get('description', '')}"
+            f"- [{str(cmd.get('type', 'unknown')).upper()}] {command}\n"
+            f"  Description: {description}"
         )
     return "\n".join(lines)
+
+
+def select_relevant_commands(
+    user_message: str,
+    commands: list[dict[str, Any]],
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    if len(commands) <= limit:
+        return commands[:limit]
+    scored = [
+        (_score_command(user_message, cmd), cmd)
+        for cmd in commands
+    ]
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [cmd for score, cmd in scored[:limit] if score > 0] or [
+        cmd for _, cmd in scored[:limit]
+    ]
 
 
 def _tokenize(text: str) -> set[str]:
@@ -75,10 +98,11 @@ def _score_command(query: str, cmd: dict[str, Any]) -> int:
 
 def vault_fallback_reply(user_message: str, commands: list[dict[str, Any]]) -> str:
     """Keyword search over the vault when Ollama is unavailable."""
+    provider_name = "Groq" if AI_PROVIDER == "groq" else "Ollama"
     if not commands:
         return (
-            "Ollama is offline and the vault is empty. Start Ollama (`ollama serve`), "
-            f"pull a model (`ollama pull {OLLAMA_MODEL}`), then add commands to the vault."
+            f"{provider_name} is offline and the vault is empty. Configure the AI provider "
+            "and add commands to the vault."
         )
 
     query_tokens = _tokenize(user_message)
@@ -90,8 +114,8 @@ def vault_fallback_reply(user_message: str, commands: list[dict[str, Any]]) -> s
 
     if not scored:
         return (
-            "Ollama is offline. I could not find a matching vault command for your question. "
-            "Try keywords like ip, git, process, or network — or start Ollama for full AI answers."
+            f"{provider_name} is offline. I could not find a matching vault command for your question. "
+            "Try keywords like ip, git, process, or network — or configure the AI provider for full answers."
         )
 
     scored.sort(key=lambda item: item[0], reverse=True)
@@ -104,13 +128,34 @@ def vault_fallback_reply(user_message: str, commands: list[dict[str, Any]]) -> s
             f"{cmd.get('description', '')}\n"
         )
     lines.append(
-        f"\nFor full AI answers, run `ollama serve` and `ollama pull {OLLAMA_MODEL}`."
+        f"\nFor full AI answers, configure the {provider_name} provider."
     )
     return "\n".join(lines)
 
 
 async def get_ollama_status() -> dict[str, Any]:
-    """Return Ollama connectivity and model availability."""
+    """Return provider connectivity and model availability."""
+    if AI_PROVIDER == "groq":
+        if not GROQ_API_KEY:
+            return {"connected": False, "model_ready": False, "models": []}
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                response = await client.get(
+                    f"{GROQ_BASE_URL}/models",
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+                )
+                if response.status_code != 200:
+                    return {"connected": False, "model_ready": False, "models": []}
+                models = [m.get("id", "") for m in response.json().get("data", [])]
+                model_ready = GROQ_MODEL in models
+                return {
+                    "connected": True,
+                    "model_ready": model_ready,
+                    "models": models,
+                }
+        except Exception:
+            return {"connected": False, "model_ready": False, "models": []}
+
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.get(f"{OLLAMA_BASE_URL}/api/tags")
@@ -138,37 +183,65 @@ async def chat_with_agent(
     if not status["connected"]:
         return vault_fallback_reply(user_message, commands)
     if not status["model_ready"]:
+        provider_model = GROQ_MODEL if AI_PROVIDER == "groq" else OLLAMA_MODEL
         return (
-            f"Ollama is running but model `{OLLAMA_MODEL}` is not installed. "
-            f"Run `ollama pull {OLLAMA_MODEL}` and try again.\n\n"
+            f"The configured AI provider model `{provider_model}` is not available. "
+            f"Check the provider configuration and try again.\n\n"
             + vault_fallback_reply(user_message, commands)
         )
 
-    vault_context = format_commands_context(commands)
+    relevant_commands = select_relevant_commands(user_message, commands, limit=20)
+    vault_context = format_commands_context(relevant_commands)
     messages: list[dict[str, str]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "system", "content": f"Saved command vault:\n{vault_context}"},
     ]
     if history:
-        messages.extend(history[-10:])
-    messages.append({"role": "user", "content": user_message})
+        messages.extend(
+            {
+                "role": str(item.get("role", "user"))[:10],
+                "content": str(item.get("content", ""))[:500],
+            }
+            for item in history[-10:]
+        )
+    messages.append({"role": "user", "content": user_message[:1200]})
 
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
-            response = await client.post(
-                f"{OLLAMA_BASE_URL}/api/chat",
-                json={"model": OLLAMA_MODEL, "messages": messages, "stream": False},
-            )
+            if AI_PROVIDER == "groq":
+                response = await client.post(
+                    f"{GROQ_BASE_URL}/chat/completions",
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+                    json={
+                        "model": GROQ_MODEL,
+                        "messages": messages,
+                        "stream": False,
+                    },
+                )
+            else:
+                response = await client.post(
+                    f"{OLLAMA_BASE_URL}/api/chat",
+                    json={"model": OLLAMA_MODEL, "messages": messages, "stream": False},
+                )
             response.raise_for_status()
             data = response.json()
-            content = data.get("message", {}).get("content", "")
+            if AI_PROVIDER == "groq":
+                choices = data.get("choices", [])
+                content = (
+                    choices[0].get("message", {}).get("content", "")
+                    if choices
+                    else ""
+                )
+            else:
+                content = data.get("message", {}).get("content", "")
             if content:
                 return content
             return "No response from AI. Please try again."
     except httpx.HTTPStatusError as exc:
         detail = exc.response.text[:200] if exc.response else str(exc)
         return (
-            f"Ollama returned an error ({exc.response.status_code}): {detail}\n\n"
+            f"{'Groq' if AI_PROVIDER == 'groq' else 'Ollama'} returned an error "
+            f"({exc.response.status_code}): {detail}\n\n"
             + vault_fallback_reply(user_message, commands)
         )
     except httpx.ConnectError:
@@ -333,19 +406,42 @@ async def generate_command_tip(cmd: dict[str, Any]) -> str:
 
 
 async def _short_ollama_call(prompt: str, max_tokens: int = 80) -> str:
-    """Lightweight Ollama call for short text generation."""
+    """Lightweight call for short text generation."""
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{OLLAMA_BASE_URL}/api/chat",
-                json={
-                    "model": OLLAMA_MODEL,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "stream": False,
-                    "options": {"num_predict": max_tokens},
-                },
-            )
+            if AI_PROVIDER == "groq":
+                if not GROQ_API_KEY:
+                    return ""
+                response = await client.post(
+                    f"{GROQ_BASE_URL}/chat/completions",
+                    headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+                    json={
+                        "model": GROQ_MODEL,
+                        "messages": [{"role": "user", "content": prompt[:1200]}],
+                        "stream": False,
+                        "max_tokens": max_tokens,
+                    },
+                )
+            else:
+                response = await client.post(
+                    f"{OLLAMA_BASE_URL}/api/chat",
+                    json={
+                        "model": OLLAMA_MODEL,
+                        "messages": [{"role": "user", "content": prompt[:1200]}],
+                        "stream": False,
+                        "options": {"num_predict": max_tokens},
+                    },
+                )
             response.raise_for_status()
-            return response.json().get("message", {}).get("content", "").strip()
+            data = response.json()
+            if AI_PROVIDER == "groq":
+                choices = data.get("choices", [])
+                content = (
+                    choices[0].get("message", {}).get("content", "")
+                    if choices
+                    else ""
+                )
+                return content.strip()
+            return data.get("message", {}).get("content", "").strip()
     except Exception:
         return ""

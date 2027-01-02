@@ -2,6 +2,7 @@
 
 import reflex as rx
 
+from s2bvault.state.auth import LoginState
 from s2bvault.state.theme import ThemeState
 
 # ─── Design tokens ───────────────────────────────────────────────────────────
@@ -55,6 +56,9 @@ NAV_MAIN = [
     ("/", "Home", "layout-dashboard"),
     ("/commands", "Command Vault", "terminal"),
     ("/pdf-merge", "PDF Merge", "file-stack"),
+    ("/aptitude", "Aptitude Practice", "brain"),
+    ("/aptitude/manage", "Manage Aptitude", "list-checks"),
+    ("/quick-math", "Quick Math", "calculator"),
 ]
 
 NAV_TOOLS = [
@@ -107,7 +111,7 @@ def sidebar_nav_item(
             padding="8px 10px",
             border_radius="8px",
             background=rx.cond(is_active, ACCENT_BG, "transparent"),
-            color=rx.cond(is_active, ACCENT_TEXT, "#5c5b57"),
+            color=rx.cond(is_active, ACCENT_TEXT, TEXT),
             _hover={"background": rx.cond(is_active, ACCENT_BG, "rgba(0,0,0,0.04)")},
         ),
         href=path,
@@ -163,6 +167,14 @@ def sidebar(active_path: str, command_count: rx.Var | int = 0) -> rx.Component:
                         badge=command_count,
                     ),
                     sidebar_nav_item("/pdf-merge", "PDF Merge", "file-stack", active_path),
+                    sidebar_nav_item("/aptitude", "Aptitude Practice", "brain", active_path),
+                    sidebar_nav_item(
+                        "/aptitude/manage",
+                        "Manage Aptitude",
+                        "list-checks",
+                        active_path,
+                    ),
+                    sidebar_nav_item("/quick-math", "Quick Math", "calculator", active_path),
                     spacing="1",
                     width="100%",
                     padding="0 12px",
@@ -199,6 +211,13 @@ def sidebar(active_path: str, command_count: rx.Var | int = 0) -> rx.Component:
                     spacing="0",
                     align="start",
                     flex="1",
+                ),
+                rx.icon_button(
+                    rx.icon("log-out", size=15),
+                    on_click=LoginState.logout,
+                    variant="ghost",
+                    size="1",
+                    aria_label="Log out",
                 ),
                 spacing="2",
                 align="center",

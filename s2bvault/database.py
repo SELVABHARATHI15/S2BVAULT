@@ -12,12 +12,18 @@ from pymongo.database import Database
 load_dotenv()
 
 _client: MongoClient | None = None
+ENVIRONMENT = os.getenv("ENVIRONMENT", os.getenv("REFLEX_ENV", "development")).strip().lower()
+IS_PRODUCTION = ENVIRONMENT in {"production", "prod"}
 
 
 def get_client() -> MongoClient:
     global _client
     if _client is None:
-        uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
+        uri = os.getenv("MONGODB_URI")
+        if IS_PRODUCTION and (not uri or not uri.strip()):
+            raise RuntimeError("MONGODB_URI is required in production.")
+        if not uri:
+            uri = "mongodb://localhost:27017"
         _client = MongoClient(uri, serverSelectionTimeoutMS=3000)
     return _client
 
@@ -29,6 +35,29 @@ def get_db() -> Database:
 
 def commands_collection() -> Collection:
     return get_db()["commands"]
+
+
+def aptitude_questions_collection() -> Collection:
+    return get_db()["aptitude_questions"]
+
+
+def aptitude_attempts_collection() -> Collection:
+    return get_db()["aptitude_attempts"]
+
+
+def math_sessions_collection() -> Collection:
+    return get_db()["math_sessions"]
+
+
+def ensure_aptitude_indexes() -> None:
+    aptitude_questions_collection().create_index(
+        [("topic_key", 1), ("question_key", 1)], unique=True
+    )
+    aptitude_questions_collection().create_index([("topic", 1), ("question", 1)])
+    aptitude_attempts_collection().create_index([("attempted_at", -1)])
+    aptitude_attempts_collection().create_index([("question_id", 1), ("attempted_at", -1)])
+    math_sessions_collection().create_index([("completed_at", -1)])
+    math_sessions_collection().create_index([("score", -1), ("completed_at", -1)])
 
 
 DEFAULT_COMMANDS = [

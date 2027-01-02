@@ -13,6 +13,8 @@ from s2bvault.database import (
     utc_now,
 )
 from s2bvault.services.ai_agent import (
+    AI_PROVIDER,
+    GROQ_MODEL,
     OLLAMA_MODEL,
     build_page_insight,
     chat_with_agent,
@@ -22,12 +24,14 @@ from s2bvault.services.ai_agent import (
     generate_welcome_message,
     get_ollama_status,
     get_suggested_prompts,
+    select_relevant_commands,
 )
 from s2bvault.services.bulk_import import (
     ImportResult,
     filter_import_results,
     parse_import_file,
 )
+from s2bvault.state.auth import is_authenticated
 
 COMMAND_TYPES = ["network", "git", "window"]
 
@@ -61,7 +65,7 @@ class CommandsState(rx.State):
     filter_type: str = "all"
     db_connected: bool = False
     ollama_connected: bool = False
-    ollama_model: str = OLLAMA_MODEL
+    ollama_model: str = GROQ_MODEL if AI_PROVIDER == "groq" else OLLAMA_MODEL
 
     new_command: str = ""
     new_type: str = "network"
@@ -158,8 +162,10 @@ class CommandsState(rx.State):
         self.chat_input = value
 
     async def on_load(self):
+        if not await is_authenticated(self):
+            return
         self.db_connected = ping_mongodb()
-        self.ollama_model = OLLAMA_MODEL
+        self.ollama_model = GROQ_MODEL if AI_PROVIDER == "groq" else OLLAMA_MODEL
         ollama_status = await get_ollama_status()
         self.ollama_connected = ollama_status["connected"] and ollama_status["model_ready"]
         if self.db_connected:
@@ -192,6 +198,8 @@ class CommandsState(rx.State):
 
     @rx.event
     async def refresh_ai_insights(self):
+        if not await is_authenticated(self):
+            return
         self.ai_insight_loading = True
         yield
         try:
@@ -201,6 +209,8 @@ class CommandsState(rx.State):
 
     @rx.event
     async def load_command_tips(self):
+        if not await is_authenticated(self):
+            return
         if not self.commands or self.tips_loading:
             return
         self.tips_loading = True
@@ -231,6 +241,8 @@ class CommandsState(rx.State):
             self.tips_loading = False
 
     async def load_commands(self):
+        if not await is_authenticated(self):
+            return
         try:
             coll = commands_collection()
             query = {}
@@ -263,11 +275,15 @@ class CommandsState(rx.State):
 
     @rx.event
     async def set_filter(self, value: str):
+        if not await is_authenticated(self):
+            return
         self.filter_type = value
         await self.load_commands()
 
     @rx.event
     async def add_command(self):
+        if not await is_authenticated(self):
+            return
         if not self.db_connected:
             self.form_message = "MongoDB is offline. Start MongoDB and refresh the page."
             return
@@ -294,6 +310,8 @@ class CommandsState(rx.State):
 
     @rx.event
     async def delete_command(self, command_id: str):
+        if not await is_authenticated(self):
+            return
         if not self.db_connected:
             self.form_message = "MongoDB is offline. Cannot delete commands."
             return
@@ -309,6 +327,8 @@ class CommandsState(rx.State):
 
     @rx.event
     async def send_chat(self):
+        if not await is_authenticated(self):
+            return
         if not self.chat_input.strip() or self.chat_loading:
             return
         user_msg = self.chat_input.strip()
@@ -322,6 +342,7 @@ class CommandsState(rx.State):
                 {"command": c.command, "type": c.type, "description": c.description}
                 for c in self.commands
             ]
+            commands_data = select_relevant_commands(user_msg, commands_data, limit=20)
             history = [{"role": m.role, "content": m.content} for m in self.chat_messages[:-1]]
             reply = await chat_with_agent(user_msg, commands_data, history)
             self.chat_messages.append(ChatMessage(role="assistant", content=reply))
@@ -335,6 +356,8 @@ class CommandsState(rx.State):
 
     @rx.event
     async def suggest_description(self):
+        if not await is_authenticated(self):
+            return
         if not self.new_command.strip() or self.description_loading:
             return
         self.description_loading = True
@@ -367,17 +390,23 @@ class CommandsState(rx.State):
 
     @rx.event
     async def refresh_insight(self):
+        if not await is_authenticated(self):
+            return
         self.ollama_connected = await check_ollama_available()
         async for _ in self.refresh_ai_insights():
             yield
 
     @rx.event
-    def copy_command(self, command: str):
+    async def copy_command(self, command: str):
+        if not await is_authenticated(self):
+            return
         self.form_message = f"Copied: {command}"
         return rx.set_clipboard(command)
 
     @rx.event
     async def handle_import_upload(self, files: list[rx.UploadFile]):
+        if not await is_authenticated(self):
+            return
         if not files or self.import_loading:
             return
         self.import_loading = True
@@ -393,6 +422,10 @@ class CommandsState(rx.State):
                 return
 
             data = await file.read()
+            if len(data) > 2 * 1024 * 1024:
+                self.import_message = "Import failed: file exceeds 2 MB limit."
+                self.import_loading = False
+                return
             existing_commands = self._commands_data()
             results = parse_import_file(data, file.filename, existing_commands)
 
@@ -423,6 +456,8 @@ class CommandsState(rx.State):
 
     @rx.event
     async def confirm_bulk_import(self):
+        if not await is_authenticated(self):
+            return
         if not self.import_results or not self.db_connected:
             self.import_message = "MongoDB is offline or no results to import."
             return

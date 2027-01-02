@@ -6,6 +6,9 @@ from typing import Any
 
 import pandas as pd
 
+MAX_IMPORT_BYTES = 2 * 1024 * 1024
+MAX_IMPORT_ROWS = 2000
+
 
 @dataclass
 class ImportResult:
@@ -26,10 +29,13 @@ def parse_import_file(
     results: list[ImportResult] = []
     
     try:
+        if len(file_bytes) > MAX_IMPORT_BYTES:
+            return [ImportResult("", "", "", False, "File exceeds 2 MB limit")]
+
         # Determine file type and parse accordingly
         if filename.lower().endswith(".csv"):
             df = pd.read_csv(BytesIO(file_bytes))
-        elif filename.lower().endswith((".xlsx", ".xls")):
+        elif filename.lower().endswith(".xlsx"):
             df = pd.read_excel(BytesIO(file_bytes))
         else:
             return [ImportResult("", "", "", False, "Unsupported file format")]
@@ -42,9 +48,13 @@ def parse_import_file(
         missing_cols = required_cols - set(df.columns)
         if missing_cols:
             return [ImportResult("", "", "", False, f"Missing columns: {', '.join(missing_cols)}")]
+
+        if len(df) > MAX_IMPORT_ROWS:
+            return [ImportResult("", "", "", False, "File exceeds 2,000 row limit")]
         
         # Create set of existing commands for duplicate checking
         existing_set = {cmd.get("command", "").lower().strip() for cmd in existing_commands}
+        seen_set = set(existing_set)
         
         # Process each row
         for idx, row in df.iterrows():
@@ -63,7 +73,9 @@ def parse_import_file(
                 continue
             
             # Check for duplicate
-            is_duplicate = command.lower() in existing_set
+            normalized_command = command.lower()
+            is_duplicate = normalized_command in seen_set
+            seen_set.add(normalized_command)
             
             results.append(ImportResult(command, cmd_type, description, is_duplicate))
             

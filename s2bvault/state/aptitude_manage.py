@@ -161,10 +161,10 @@ class AptitudeManageState(rx.State):
         self.admin_unlocked = is_admin_authorized(self._session_id())
 
     @rx.event
-    async def unlock_admin(self, value: str):
+    async def unlock_admin(self, form_data: dict):
         if not await self._require_authenticated():
             return
-        self._read_pin(value)
+        self._read_pin(str(form_data.get("pin", "")))
 
     @rx.event
     async def on_load(self):

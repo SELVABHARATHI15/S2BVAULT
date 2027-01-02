@@ -111,7 +111,7 @@ def sidebar_nav_item(
             padding="8px 10px",
             border_radius="8px",
             background=rx.cond(is_active, ACCENT_BG, "transparent"),
-            color=rx.cond(is_active, ACCENT_TEXT, "#5c5b57"),
+            color=rx.cond(is_active, ACCENT_TEXT, TEXT),
             _hover={"background": rx.cond(is_active, ACCENT_BG, "rgba(0,0,0,0.04)")},
         ),
         href=path,

@@ -21,6 +21,7 @@ from s2bvault.components.layout import (
 )
 from s2bvault.state.pdf import PdfState
 from s2bvault.state.theme import ThemeState
+from s2bvault.state.auth import LoginState
 
 
 def uploaded_file_row(file: rx.Var) -> rx.Component:
@@ -112,14 +113,6 @@ def pdf_main() -> rx.Component:
             ),
             rx.hstack(
                 action_button("Merge PDFs", "combine", primary=True, on_click=PdfState.merge_and_prepare_download, loading=PdfState.is_merging),
-                rx.cond(
-                    PdfState.download_url != "",
-                    rx.link(
-                        action_button("Download", "download", on_click=None),
-                        download=PdfState.output_name + ".pdf",
-                        href=PdfState.download_url,
-                    ),
-                ),
                 action_button("Clear All", "trash-2", on_click=PdfState.clear_all),
                 spacing="2",
                 wrap="wrap",
@@ -184,5 +177,5 @@ def pdf_merge_page() -> rx.Component:
         subtitle="Import PDF files, set an output name, merge them, and download",
         main_content=pdf_main(),
         right_panel=pdf_side_panel(),
-        on_mount=ThemeState.load_theme_from_storage,
+        on_mount=[LoginState.require_login, ThemeState.load_theme_from_storage],
     )

@@ -26,7 +26,9 @@ from s2bvault.components.layout import (
     ui_card,
 )
 from s2bvault.state.commands import COMMAND_TYPES, CommandsState
+from s2bvault.services.ai_agent import AI_PROVIDER
 from s2bvault.state.theme import ThemeState
+from s2bvault.state.auth import LoginState
 
 
 def filter_tab(tab_key: str, label: str) -> rx.Component:
@@ -174,7 +176,11 @@ def command_detail_panel() -> rx.Component:
             rx.box(
                 section_title("AI Assistant"),
                 rx.badge(
-                    rx.cond(CommandsState.ollama_connected, "Ollama connected", "Vault search"),
+                    rx.cond(
+                        CommandsState.ollama_connected,
+                        "Groq connected" if AI_PROVIDER == "groq" else "Ollama connected",
+                        "Vault search",
+                    ),
                     color_scheme=rx.cond(CommandsState.ollama_connected, "green", "orange"),
                     variant="soft",
                     margin_bottom="8px",
@@ -351,7 +357,6 @@ def bulk_import_form() -> rx.Component:
             accept={
                 "text/csv": [".csv"],
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
-                "application/vnd.ms-excel": [".xls"],
             },
             border=f"2px dashed {MUTED}",
             padding="2rem",
@@ -549,5 +554,5 @@ def commands_page() -> rx.Component:
         toolbar=commands_toolbar(),
         tabs=filter_tabs(),
         command_count=CommandsState.command_count,
-        on_mount=[CommandsState.on_load, ThemeState.load_theme_from_storage],
+        on_mount=[LoginState.require_login, CommandsState.on_load, ThemeState.load_theme_from_storage],
     )

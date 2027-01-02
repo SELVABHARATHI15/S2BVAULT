@@ -16,6 +16,8 @@ from s2bvault.components.layout import (
 )
 from s2bvault.state.commands import CommandsState
 from s2bvault.state.theme import ThemeState
+from s2bvault.state.auth import LoginState
+from s2bvault.services.ai_agent import AI_PROVIDER
 
 
 def stat_card(label: str, value: rx.Var | str, icon: str, accent_bg: str, accent_color: str) -> rx.Component:
@@ -73,7 +75,7 @@ def home_main() -> rx.Component:
             status_dot(CommandsState.db_connected, "MongoDB connected", "MongoDB offline"),
             status_dot(
                 CommandsState.ollama_connected,
-                f"AI ready ({CommandsState.ollama_model})",
+                f"{'Groq' if AI_PROVIDER == 'groq' else 'Ollama'} ready ({CommandsState.ollama_model})",
                 "AI offline — vault search fallback",
             ),
             spacing="4",
@@ -133,6 +135,30 @@ def home_main() -> rx.Component:
                 "#E1F5EE",
                 "#085041",
             ),
+            feature_card(
+                "Aptitude Practice",
+                "Practice topic-based questions, track your answers, and retry mistakes.",
+                "/aptitude",
+                "brain",
+                ACCENT_BG,
+                ACCENT_TEXT,
+            ),
+            feature_card(
+                "Manage Questions",
+                "Add and maintain your aptitude question bank.",
+                "/aptitude/manage",
+                "list-checks",
+                "#EEEDFE",
+                "#3C3489",
+            ),
+            feature_card(
+                "Quick Math",
+                "Sharpen arithmetic speed with timed practice sessions.",
+                "/quick-math",
+                "calculator",
+                "#E1F5EE",
+                "#085041",
+            ),
             display="grid",
             grid_template_columns="repeat(auto-fill, minmax(155px, 1fr))",
             gap="10px",
@@ -150,5 +176,5 @@ def index() -> rx.Component:
         subtitle="Store CMD commands, chat with your local AI agent, and merge PDFs",
         main_content=home_main(),
         command_count=CommandsState.command_count,
-        on_mount=[CommandsState.on_load, ThemeState.load_theme_from_storage],
+        on_mount=[LoginState.require_login, CommandsState.on_load, ThemeState.load_theme_from_storage],
     )

@@ -5,6 +5,8 @@ config = rx.Config(
     app_name="s2bvault",
     title="S2B Vault",
     description="Command vault with local AI agent and PDF merge",
+    backend_host="0.0.0.0",
+    env_file=".env",
     disable_plugins=[SitemapPlugin],
     plugins=[
         rx.plugins.RadixThemesPlugin(
